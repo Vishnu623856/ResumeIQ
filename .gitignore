@@ -171,3 +171,4 @@ pnpm-debug.log*
 
 # IDE
 .vscode/
+*.local.docx
