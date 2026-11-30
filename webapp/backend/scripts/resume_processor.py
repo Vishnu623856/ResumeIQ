@@ -98,6 +98,65 @@ def detect_skills(text: str) -> set:
     return found
 
 
+def flatten_parser_terms(value) -> str:
+    """Convert extracted parser keywords and keyterms into searchable text."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return " ".join(flatten_parser_terms(item) for item in value.values())
+    if isinstance(value, (list, tuple, set)):
+        return " ".join(flatten_parser_terms(item) for item in value)
+    return ""
+
+
+def get_skill_weights(job_text: str, job_skills: set) -> dict:
+    """Give explicitly required skills more weight than preferred skills."""
+    weights = {}
+
+    required_pattern = re.compile(
+        r"\b(required|mandatory|must have|essential|minimum qualification)\b",
+        re.I,
+    )
+    preferred_pattern = re.compile(
+        r"\b(preferred|nice to have|bonus|desirable|good to have)\b",
+        re.I,
+    )
+
+    for skill in job_skills:
+        weight = 1.0
+
+        for pattern in SKILL_PATTERNS.get(skill, []):
+            for match in re.finditer(pattern, job_text, re.I):
+                start = max(
+                    job_text.rfind(".", 0, match.start()),
+                    job_text.rfind("\n", 0, match.start()),
+                    job_text.rfind(";", 0, match.start()),
+                ) + 1
+
+                endings = [
+                    position for position in (
+                        job_text.find(".", match.end()),
+                        job_text.find("\n", match.end()),
+                        job_text.find(";", match.end()),
+                    ) if position != -1
+                ]
+                end = min(endings) if endings else len(job_text)
+                sentence = job_text[start:end]
+
+                if required_pattern.search(sentence):
+                    weight = 2.0
+                    break
+                if preferred_pattern.search(sentence):
+                    weight = 0.75
+
+            if weight == 2.0:
+                break
+
+        weights[skill] = weight
+
+    return weights
+
+
 def highlight_terms(job_text: str, terms: list) -> str:
     # One combined regex prevents nested/overlapping highlight tags.
     unique_terms = sorted(
@@ -142,11 +201,14 @@ def build_response(file: UploadFile, jobs: List[Job]) -> ResumeProcessorResponse
         if not job_text:
             job_text = "No job description provided."
 
-        ParseJobDesc(job_text).get_JSON()
+        job_data = ParseJobDesc(job_text).get_JSON()
 
         # Combine lexical similarity, semantic similarity and skill coverage.
         tfidf_score = calculate_tfidf_similarity(resume_text, job_text)
-        job_skills = detect_skills(job_text)
+        parser_terms = flatten_parser_terms(
+            job_data.get("extracted_keywords", [])
+        ) + " " + flatten_parser_terms(job_data.get("keyterms", []))
+        job_skills = detect_skills(job_text + " " + parser_terms)
 
         semantic_score = None
         try:
@@ -161,7 +223,15 @@ def build_response(file: UploadFile, jobs: List[Job]) -> ResumeProcessorResponse
 
         if job_skills:
             matched_skills = job_skills.intersection(resume_skills)
-            skill_coverage = len(matched_skills) / len(job_skills) * 100
+            skill_weights = get_skill_weights(job_text, job_skills)
+            total_weight = sum(skill_weights.values())
+            matched_weight = sum(
+                skill_weights[skill] for skill in matched_skills
+            )
+            skill_coverage = (
+                matched_weight / total_weight * 100
+                if total_weight else 0.0
+            )
 
             if semantic_score is not None:
                 final_score = (
