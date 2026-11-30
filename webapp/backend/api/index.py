@@ -39,8 +39,15 @@ async def resume_processor(
     resume_file = form_data.resume
 
     # Validate file type as PDF
-    if resume_file.content_type != "application/pdf":
-        raise HTTPException(status_code=400, detail="File must be a PDF document")
+    allowed_types = {
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+    if resume_file.content_type not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail="File must be a PDF or DOCX document",
+        )
 
     # Parse the jobs data as a JSON string
     jobs_data = json.loads(form_data.jobs)
