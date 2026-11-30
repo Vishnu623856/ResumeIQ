@@ -6,7 +6,6 @@ import ThirdPartyServicesKeys from "@/components/third-party-services/third-part
 import FileUpload from "@/components/resume/file-upload/file-upload";
 import ResumeGlance from "@/components/resume/resume-glance/resume-glance";
 import Hero from "@/components/hero/hero";
-import Footer from "../_components/footer/footer";
 
 export default function Home() {
   return (
@@ -20,7 +19,6 @@ export default function Home() {
       <VectorScore />
       <CommonWords />
       <Suggestions />
-      <Footer />
     </main>
   );
 }

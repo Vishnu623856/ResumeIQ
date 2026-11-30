@@ -1,4 +1,4 @@
-﻿import type { Metadata } from "next";
+import type { Metadata } from "next";
 import { Fira_Sans } from "next/font/google";
 import "@/app/globals.css";
 import Header from "@/components/header/header";
@@ -25,7 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body className={firaSans.className}>
-        <div className="flex flex-col w-full 2xl:w-2/3 m-auto bg-[#171827]">
+        <div className="flex flex-col w-full 2xl:w-2/3 m-auto bg-[#f1f5f9]">
           <Header />
           {children}
         </div>

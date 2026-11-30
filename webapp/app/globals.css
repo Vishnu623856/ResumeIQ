@@ -3,19 +3,17 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
-  --page-bg: #080b16;
-  --panel-bg: #101629;
-  --panel-border: rgba(148, 163, 184, 0.16);
-  --text-main: #f4f7ff;
-  --text-muted: #a2aec5;
-  --accent: #a78bfa;
-  --accent-cyan: #67e8f9;
+  color-scheme: light;
+  --page-bg: #f1f5f9;
+  --panel-bg: #ffffff;
+  --panel-border: #dbe4f0;
+  --text-main: #1e293b;
+  --text-muted: #64748b;
+  --accent: #2563eb;
+  --accent-dark: #1d4ed8;
 }
 
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 html {
   min-height: 100%;
@@ -26,77 +24,59 @@ body {
   margin: 0;
   min-height: 100vh;
   color: var(--text-main);
-  background:
-    radial-gradient(ellipse at 50% -15%, rgba(99, 102, 241, 0.20), transparent 48%),
-    radial-gradient(ellipse at 100% 55%, rgba(34, 211, 238, 0.055), transparent 32%),
-    var(--page-bg);
+  background: var(--page-bg);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-button, input, textarea, select {
-  font: inherit;
-}
+button, input, textarea, select { font: inherit; }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
+a { color: inherit; text-decoration: none; }
 
-::selection {
-  color: #fff;
-  background: rgba(139, 92, 246, 0.65);
-}
+::selection { color: #1e3a8a; background: #bfdbfe; }
 
-[data-highlight] {
-  @apply bg-yellow-200;
-}
+[data-highlight] { @apply bg-yellow-200; }
 
-/* Shared layout and section rhythm */
 main {
   min-width: 0;
   overflow-wrap: anywhere;
+  color: #1e293b;
 }
 
 main > section:not(:first-child) {
   width: min(1180px, calc(100% - 48px));
   margin-right: auto;
   margin-left: auto;
-  padding-top: 42px;
+  padding-top: 36px;
   padding-bottom: 28px;
 }
 
 main > section:not(:first-child) h2 {
-  color: #f3f5ff;
+  color: #0f172a;
   font-size: clamp(1.45rem, 2.4vw, 2rem);
   font-weight: 700;
   letter-spacing: -0.035em;
   line-height: 1.25;
 }
 
-main > section:not(:first-child) h3 {
-  color: #e7eaff;
-}
-
-main > section:not(:first-child) p {
-  line-height: 1.75;
-}
+main > section:not(:first-child) h3 { color: #1e293b; }
+main > section:not(:first-child) p { line-height: 1.75; }
 
 main > section:not(:first-child) input:not([type="file"]),
 main > section:not(:first-child) textarea,
 main > section:not(:first-child) select {
   max-width: 100%;
-  border: 1px solid #303b55;
-  border-radius: 12px;
-  background: #0b1020;
-  color: #f4f7ff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #1e293b;
 }
 
 main > section:not(:first-child) input:not([type="file"]):focus,
 main > section:not(:first-child) textarea:focus,
 main > section:not(:first-child) select:focus {
-  outline: 2px solid rgba(167, 139, 250, 0.65);
+  outline: 2px solid #93c5fd;
   outline-offset: 1px;
 }
 
@@ -105,30 +85,67 @@ main > section:not(:first-child) button {
     background-color 160ms ease, opacity 160ms ease;
 }
 
-main > section:not(:first-child) button:hover {
-  transform: translateY(-1px);
-}
+main > section:not(:first-child) button:hover { transform: translateY(-1px); }
 
-/* Subtle shared panels for result widgets */
-main > section:not(:first-child) [class*="rounded"] {
-  overflow-wrap: anywhere;
-}
-
+/* Make legacy result panels light without changing their functionality. */
 main > section:not(:first-child) [class*="bg-white"],
 main > section:not(:first-child) [class*="bg-gray-"],
-main > section:not(:first-child) [class*="bg-[#FFF"] {
-  background-color: #11182b;
-  color: #e8edff;
+main > section:not(:first-child) [class*="bg-[#FFF"],
+main > section:not(:first-child) [class*="bg-[#1"],
+main > section:not(:first-child) [class*="bg-[#2"],
+main > section:not(:first-child) [class*="bg-[#3"] {
+  background-color: #fff;
 }
 
+main > section:not(:first-child) [class*="text-white"],
+main > section:not(:first-child) [class*="text-slate-100"],
+main > section:not(:first-child) [class*="text-slate-200"],
+main > section:not(:first-child) [class*="text-gray-100"],
+main > section:not(:first-child) [class*="text-gray-200"],
 main > section:not(:first-child) [class*="text-black"] {
-  color: #e8edff;
+  color: #1e293b;
+}
+
+main > section:not(:first-child) [class*="border-white"],
+main > section:not(:first-child) [class*="border-gray-700"] {
+  border-color: #dbe4f0;
 }
 
 @media (max-width: 640px) {
   main > section:not(:first-child) {
     width: calc(100% - 32px);
-    padding-top: 28px;
+    padding-top: 26px;
     padding-bottom: 18px;
   }
+}
+
+/* ResumeIQ analysis panels: consistent white cards and readable spacing */
+main > section:not(:first-child) [class*="rounded"][class*="border"] {
+  border-color: #dbe4f0;
+}
+
+main > section:not(:first-child) [class*="shadow"] {
+  --tw-shadow-color: 148 163 184;
+}
+
+main > section:not(:first-child) [class*="rounded-xl"],
+main > section:not(:first-child) [class*="rounded-2xl"],
+main > section:not(:first-child) [class*="rounded-3xl"] {
+  overflow-wrap: anywhere;
+}
+
+main > section:not(:first-child) [class*="text-blue-"] {
+  --tw-text-opacity: 1;
+}
+
+main > section:not(:first-child) [class*="bg-blue-50"] {
+  background-color: #eff6ff;
+}
+
+main > section:not(:first-child) [class*="bg-slate-"] {
+  background-color: #f8fafc;
+}
+
+main > section:not(:first-child) [class*="border-slate-"] {
+  border-color: #dbe4f0;
 }
