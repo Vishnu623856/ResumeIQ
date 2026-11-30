@@ -172,3 +172,6 @@ pnpm-debug.log*
 # IDE
 .vscode/
 *.local.docx
+# Local frontend backup files
+webapp/.frontend-*-backup-*/
+webapp/app/_stores/*.frontend-backup
