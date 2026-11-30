@@ -18,8 +18,17 @@ export type Suggestion = {
   changes: SuggestionChanges[];
 };
 
+export type MatchExplanation = {
+  jobId: string;
+  summary: string;
+  strengths: string[];
+  gaps: string[];
+  recommendations: string[];
+};
+
 export type ResumeProcessorResponse = {
   vectorScoresSet: VectorScore[];
   commonWordsSet: CommonWords[];
   suggestionsSet: Suggestion[];
+  explanationsSet?: MatchExplanation[];
 };

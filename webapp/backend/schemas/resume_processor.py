@@ -1,6 +1,6 @@
 from typing import List, Optional
 from fastapi import File, Form, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Job(BaseModel):
@@ -38,7 +38,16 @@ class Suggestion(BaseModel):
     changes: List[Changes]
 
 
+class MatchExplanation(BaseModel):
+    jobId: str
+    summary: str
+    strengths: List[str]
+    gaps: List[str]
+    recommendations: List[str]
+
+
 class ResumeProcessorResponse(BaseModel):
+    explanationsSet: List[MatchExplanation] = Field(default_factory=list)
     vectorScoresSet: List[VectorScore]
     commonWordsSet: List[CommonWord]
     suggestionsSet: List[Suggestion]

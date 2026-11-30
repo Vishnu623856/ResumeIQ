@@ -118,3 +118,5 @@ qdrant-client>=1.2
 xhtml2pdf==0.2.11
 python-docx
 fastembed==0.9.1
+groq==1.7.0
+python-dotenv==1.2.4

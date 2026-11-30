@@ -20,6 +20,7 @@ from scripts.parsers.ParseResumeToJson import ParseResume
 from scripts.parsers.ParseJobDescToJson import ParseJobDesc
 from scripts.utils.tf_idf import calculate_tfidf_similarity, get_common_terms
 from scripts.similarity.get_similarity_score import get_similarity_score
+from .llm_explainer import explain_match
 
 from ..schemas.resume_processor import (
     ResumeProcessorResponse, Job, Suggestion,
@@ -134,6 +135,7 @@ def build_response(file: UploadFile, jobs: List[Job]) -> ResumeProcessorResponse
     scores = []
     common_words = []
     suggestions = []
+    explanations = []
 
     for job in jobs:
         job_text = (job.description or "").strip()
@@ -204,8 +206,20 @@ def build_response(file: UploadFile, jobs: List[Job]) -> ResumeProcessorResponse
 
         suggestions.append(Suggestion(jobId=job.id, changes=changes))
 
+        explanations.append(
+            explain_match(
+                resume_text=resume_text,
+                job_text=job_text,
+                score=max(0, min(100, round(final_score))),
+                matched_skills=sorted(job_skills.intersection(resume_skills)),
+                missing_skills=missing_skills,
+            )
+            | {"jobId": job.id}
+        )
+
     return ResumeProcessorResponse(
         vectorScoresSet=scores,
         commonWordsSet=common_words,
         suggestionsSet=suggestions,
+        explanationsSet=explanations,
     )
