@@ -1,4 +1,4 @@
-import { create } from "zustand";
+﻿import { create } from "zustand";
 import { JobDescription } from "@/types/job-descriptions";
 import { ResumeProcessorResponse } from "@/types/resume-processor";
 import { getErrorMessage } from "@/utils/errors";
@@ -21,18 +21,33 @@ export const useGlobalStore = create<GlobalStoreState>((set, get) => ({
   resumeProcessorResponse: null,
   isBackendProcessing: false,
   processingError: null,
+
   setFile: (file: File) => set({ file }),
+
   setJobDescriptions: (jobDescriptions) => {
     set({ jobDescriptions });
   },
+
   processData: async () => {
     const { file, jobDescriptions } = get();
 
-    set({ isBackendProcessing: true });
+    set({
+      isBackendProcessing: true,
+      processingError: null,
+      resumeProcessorResponse: null,
+    });
 
     try {
+      if (!file) {
+        throw new Error("Please select a resume before processing.");
+      }
+
+      if (jobDescriptions.length === 0) {
+        throw new Error("Please add at least one job description.");
+      }
+
       const formData = new FormData();
-      formData.append("resume", file as Blob);
+      formData.append("resume", file);
       formData.append("jobs", JSON.stringify(jobDescriptions));
 
       const response = await fetch("/api/resume-processor", {
@@ -41,7 +56,7 @@ export const useGlobalStore = create<GlobalStoreState>((set, get) => ({
       });
 
       if (!response.ok) {
-        throw new Error("Something went wrong");
+        throw new Error(`Processing failed (HTTP ${response.status}). Please try again.`);
       }
 
       const result = (await response.json()) as ResumeProcessorResponse;
@@ -49,13 +64,19 @@ export const useGlobalStore = create<GlobalStoreState>((set, get) => ({
       set({ resumeProcessorResponse: result });
     } catch (error) {
       console.error(error);
-      const message = getErrorMessage(error);
-      set({ processingError: message });
+      set({
+        processingError: getErrorMessage(error),
+        resumeProcessorResponse: null,
+      });
     } finally {
       set({ isBackendProcessing: false });
     }
   },
+
   clearResumeProcessorResponse: () => {
-    set({ resumeProcessorResponse: null });
+    set({
+      resumeProcessorResponse: null,
+      processingError: null,
+    });
   },
 }));
