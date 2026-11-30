@@ -1,18 +1,12 @@
-
 import json
 import logging
 import os
 from pathlib import Path
-from uuid import uuid4
+from uuid import uuid5, NAMESPACE_URL
 
-import cohere
 import yaml
+from fastembed import TextEmbedding
 from qdrant_client import QdrantClient, models
-
-
-# --------------------------------------------------
-# Logging
-# --------------------------------------------------
 
 logging.basicConfig(
     filename="app_similarity_score.log",
@@ -23,44 +17,29 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-
-# --------------------------------------------------
-# Project paths
-# --------------------------------------------------
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
 READ_RESUME_FROM = PROJECT_ROOT / "Data" / "Processed" / "Resumes"
-READ_JOB_DESCRIPTION_FROM = (
-    PROJECT_ROOT / "Data" / "Processed" / "JobDescription"
-)
-
+READ_JOB_DESCRIPTION_FROM = PROJECT_ROOT / "Data" / "Processed" / "JobDescription"
 CONFIG_PATH = PROJECT_ROOT / "scripts" / "similarity"
 
+MODEL_NAME = "BAAI/bge-small-en-v1.5"
+COLLECTION_NAME = "resumeiq_resumes_bge_small"
 
-# --------------------------------------------------
-# Configuration
-# --------------------------------------------------
+_embedding_model = None
+
 
 def read_config(filepath):
-    """Read YAML configuration safely."""
-
     try:
-        with open(filepath, "r") as file:
+        with open(filepath, "r", encoding="utf-8") as file:
             return yaml.safe_load(file) or {}
-
     except FileNotFoundError:
-        logger.error("Configuration file not found: %s", filepath)
         return {}
-
     except yaml.YAMLError:
         logger.exception("Invalid YAML configuration")
         return {}
 
 
 def get_config():
-    """Load default configuration and override it with local secrets."""
-
     config = read_config(CONFIG_PATH / "config.yml")
     local_config = read_config(CONFIG_PATH / "config.local.yml")
 
@@ -73,79 +52,45 @@ def get_config():
 
 
 def read_doc(path):
-    """Read a processed JSON document."""
-
     with open(path, "r", encoding="utf-8") as file:
         return json.load(file)
 
 
-# --------------------------------------------------
-# Cohere + Qdrant semantic search
-# --------------------------------------------------
+def get_embedding_model():
+    global _embedding_model
+
+    if _embedding_model is None:
+        logger.info("Loading local embedding model: %s", MODEL_NAME)
+        _embedding_model = TextEmbedding(model_name=MODEL_NAME)
+
+    return _embedding_model
+
 
 class QdrantSearch:
-
     def __init__(self, resumes, jd):
-
         self.resumes = resumes
         self.jd = jd
 
         config = get_config()
+        qdrant_config = config.get("qdrant", {})
 
-        self.cohere_key = config.get("cohere", {}).get("api_key")
-        self.qdrant_key = config.get("qdrant", {}).get("api_key")
-        self.qdrant_url = config.get("qdrant", {}).get("url")
+        url = os.getenv("QDRANT_URL") or qdrant_config.get("url") or "http://localhost:6333"
+        api_key = os.getenv("QDRANT_API_KEY") or qdrant_config.get("api_key") or None
 
-        if not self.cohere_key:
-            raise ValueError(
-                "Cohere API key is missing. Configure it in config.local.yml."
-            )
-
-        if not self.qdrant_url or not self.qdrant_key:
-            raise ValueError(
-                "Qdrant URL or API key is missing. "
-                "Configure them in config.local.yml."
-            )
-
-        self.cohere = cohere.Client(self.cohere_key)
-
-        self.qdrant = QdrantClient(
-            url=self.qdrant_url,
-            api_key=self.qdrant_key,
-        )
-
-        self.collection_name = "resume_collection_name"
-
-    # --------------------------------------------------
-    # Generate embeddings
-    # --------------------------------------------------
+        self.qdrant = QdrantClient(url=url, api_key=api_key)
+        self.collection_name = COLLECTION_NAME
+        self.embedding_model = get_embedding_model()
+        self.resume_point_ids = []
 
     def get_embedding(self, text):
-
         if not text or not text.strip():
             raise ValueError("Cannot generate an embedding for empty text.")
 
-        try:
-            response = self.cohere.embed([text], "large")
-
-            embedding = list(map(float, response.embeddings[0]))
-
-            return embedding, len(embedding)
-
-        except Exception as error:
-            logger.exception("Cohere embedding generation failed")
-            raise RuntimeError(
-                f"Could not generate Cohere embedding: {error}"
-            ) from error
-
-    # --------------------------------------------------
-    # Create collection only when required
-    # --------------------------------------------------
+        vector = next(self.embedding_model.embed([text]))
+        return [float(value) for value in vector]
 
     def ensure_collection(self, vector_size):
-
         if not self.qdrant.collection_exists(self.collection_name):
-
             self.qdrant.create_collection(
                 collection_name=self.collection_name,
                 vectors_config=models.VectorParams(
@@ -153,40 +98,33 @@ class QdrantSearch:
                     distance=models.Distance.COSINE,
                 ),
             )
+            logger.info("Created Qdrant collection: %s", self.collection_name)
+            return
 
-            logger.info("Created Qdrant collection")
+        collection = self.qdrant.get_collection(self.collection_name)
+        existing_size = collection.config.params.vectors.size
 
-        else:
-            collection = self.qdrant.get_collection(
-                self.collection_name
+        if existing_size != vector_size:
+            raise ValueError(
+                f"Collection dimension is {existing_size}, "
+                f"but the embedding model produces {vector_size}. "
+                "Use a separate collection for this embedding model."
             )
 
-            existing_size = collection.config.params.vectors.size
-
-            if existing_size != vector_size:
-                raise ValueError(
-                    f"Qdrant collection dimension is {existing_size}, "
-                    f"but Cohere returned {vector_size}. "
-                    "Use a collection configured for the correct model."
-                )
-
-    # --------------------------------------------------
-    # Store resume embeddings
-    # --------------------------------------------------
-
     def update_qdrant(self):
-
         points = []
 
         for resume in self.resumes:
+            vector = self.get_embedding(resume)
+            self.ensure_collection(len(vector))
 
-            vector, vector_size = self.get_embedding(resume)
-
-            self.ensure_collection(vector_size)
+            # Reuse the same point ID when the same resume is submitted again.
+            point_id = str(uuid5(NAMESPACE_URL, resume))
+            self.resume_point_ids.append(point_id)
 
             points.append(
                 models.PointStruct(
-                    id=str(uuid4()),
+                    id=point_id,
                     vector=vector,
                     payload={"text": resume},
                 )
@@ -197,72 +135,47 @@ class QdrantSearch:
                 collection_name=self.collection_name,
                 points=points,
             )
-
-            logger.info("Resume embeddings stored in Qdrant")
-
-    # --------------------------------------------------
-    # Search using job description embedding
-    # --------------------------------------------------
+            logger.info("Stored resume embeddings in Qdrant")
 
     def search(self):
-
-        vector, _ = self.get_embedding(self.jd)
+        vector = self.get_embedding(self.jd)
 
         if not self.qdrant.collection_exists(self.collection_name):
-            raise ValueError(
-                "Qdrant collection does not exist. "
-                "Upload a resume before searching."
-            )
+            raise ValueError("Qdrant collection does not exist. Upload a resume first.")
 
         response = self.qdrant.query_points(
             collection_name=self.collection_name,
             query=vector,
-            limit=30,
+            limit=len(self.resume_point_ids),
             with_payload=True,
+            query_filter=models.Filter(
+                must=[
+                    models.HasIdCondition(has_id=self.resume_point_ids)
+                ]
+            ),
         )
 
-        results = []
+        return [
+            {
+                "text": (hit.payload or {}).get("text", ""),
+                "score": round(max(0.0, min(1.0, float(hit.score))) * 100, 2),
+            }
+            for hit in response.points
+        ]
 
-        for hit in response.points:
-
-            results.append(
-                {
-                    "text": (hit.payload or {}).get("text", ""),
-                    "score": round(float(hit.score) * 100, 2),
-                }
-            )
-
-        return results
-
-
-# --------------------------------------------------
-# Main similarity function
-# --------------------------------------------------
 
 def get_similarity_score(resume_string, job_description_string):
+    logger.info("Started local Qdrant similarity search")
 
-    logger.info("Started getting similarity score")
+    search = QdrantSearch([resume_string], job_description_string)
+    search.update_qdrant()
+    results = search.search()
 
-    qdrant_search = QdrantSearch(
-        [resume_string],
-        job_description_string,
-    )
+    logger.info("Finished local Qdrant similarity search")
+    return results
 
-    qdrant_search.update_qdrant()
-
-    search_result = qdrant_search.search()
-
-    logger.info("Finished getting similarity score")
-
-    return search_result
-
-
-# --------------------------------------------------
-# Standalone testing
-# --------------------------------------------------
 
 if __name__ == "__main__":
-
     resume_files = list(READ_RESUME_FROM.glob("*.json"))
     job_files = list(READ_JOB_DESCRIPTION_FROM.glob("*.json"))
 
@@ -274,13 +187,10 @@ if __name__ == "__main__":
     resume_dict = read_doc(resume_files[0])
     job_dict = read_doc(job_files[0])
 
-    resume_string = " ".join(resume_dict["extracted_keywords"])
-    jd_string = " ".join(job_dict["extracted_keywords"])
-
-    final_result = get_similarity_score(
-        resume_string,
-        jd_string,
+    result = get_similarity_score(
+        " ".join(resume_dict["extracted_keywords"]),
+        " ".join(job_dict["extracted_keywords"]),
     )
 
-    for result in final_result:
-        print(result)
+    for item in result:
+        print(item)

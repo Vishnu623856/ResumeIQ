@@ -1,5 +1,6 @@
 import html
 import io
+import logging
 import re
 import sys
 from pathlib import Path
@@ -9,6 +10,8 @@ from fastapi import HTTPException, UploadFile
 from pypdf import PdfReader
 from docx import Document
 
+logger = logging.getLogger(__name__)
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -16,6 +19,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts.parsers.ParseResumeToJson import ParseResume
 from scripts.parsers.ParseJobDescToJson import ParseJobDesc
 from scripts.utils.tf_idf import calculate_tfidf_similarity, get_common_terms
+from scripts.similarity.get_similarity_score import get_similarity_score
 
 from ..schemas.resume_processor import (
     ResumeProcessorResponse, Job, Suggestion,
@@ -138,14 +142,36 @@ def build_response(file: UploadFile, jobs: List[Job]) -> ResumeProcessorResponse
 
         ParseJobDesc(job_text).get_JSON()
 
-        # Text similarity and technical-skill coverage.
+        # Combine lexical similarity, semantic similarity and skill coverage.
         tfidf_score = calculate_tfidf_similarity(resume_text, job_text)
         job_skills = detect_skills(job_text)
+
+        semantic_score = None
+        try:
+            semantic_results = get_similarity_score(resume_text, job_text)
+            if semantic_results:
+                semantic_score = semantic_results[0]["score"]
+        except Exception:
+            logger.exception(
+                "Qdrant semantic search failed for job %s; using local fallback",
+                job.id,
+            )
 
         if job_skills:
             matched_skills = job_skills.intersection(resume_skills)
             skill_coverage = len(matched_skills) / len(job_skills) * 100
-            final_score = (0.4 * tfidf_score) + (0.6 * skill_coverage)
+
+            if semantic_score is not None:
+                final_score = (
+                    0.25 * tfidf_score
+                    + 0.35 * semantic_score
+                    + 0.40 * skill_coverage
+                )
+            else:
+                final_score = (0.4 * tfidf_score) + (0.6 * skill_coverage)
+
+        elif semantic_score is not None:
+            final_score = (0.5 * tfidf_score) + (0.5 * semantic_score)
         else:
             final_score = tfidf_score
 

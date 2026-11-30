@@ -117,3 +117,4 @@ cohere~=4.19.2
 qdrant-client>=1.2
 xhtml2pdf==0.2.11
 python-docx
+fastembed==0.9.1
