@@ -23,6 +23,42 @@ from ..schemas.resume_processor import (
 )
 
 
+# Recognized technical skills and common variations.
+SKILL_PATTERNS = {
+    "Python": [r"python"],
+    "C++": [r"c\+\+"],
+    "SQL": [r"sql"],
+    "Machine Learning": [r"machine learning"],
+    "Deep Learning": [r"deep learning"],
+    "NLP": [r"\bnlp\b", r"natural language processing"],
+    "Scikit-learn": [r"scikit[\s-]?learn"],
+    "PyTorch": [r"pytorch"],
+    "TensorFlow": [r"tensorflow"],
+    "Pandas": [r"pandas"],
+    "NumPy": [r"numpy"],
+    "Data Preprocessing": [r"data preprocessing", r"preprocessing"],
+    "REST APIs": [r"rest apis?", r"restful apis?"],
+    "FastAPI": [r"fastapi"],
+    "Flask": [r"flask"],
+    "Embeddings": [r"embeddings?"],
+    "Vector Databases": [r"vector databases?"],
+    "RAG": [r"\brag\b", r"retrieval augmented generation"],
+    "Qdrant": [r"qdrant"],
+    "Docker": [r"docker"],
+    "PySpark": [r"pyspark"],
+    "ETL/ELT": [r"etl", r"elt"],
+    "Feature Engineering": [r"feature engineering"],
+    "Data Pipelines": [r"data pipelines?"],
+    "Azure": [r"azure"],
+    "Git": [r"\bgit\b", r"github"],
+    "Linux": [r"linux"],
+    "Streamlit": [r"streamlit"],
+    "FastAPI": [r"fastapi"],
+    "Data Structures": [r"data structures"],
+    "OOP": [r"object oriented programming", r"\boop\b"],
+}
+
+
 def extract_resume_text(file: UploadFile) -> str:
     filename = (file.filename or "").lower()
     file.file.seek(0)
@@ -47,31 +83,49 @@ def extract_resume_text(file: UploadFile) -> str:
     return text
 
 
-def get_keywords(data: dict) -> list:
-    keywords = (
-        data.get("extracted_keywords")
-        or data.get("keyterms")
-        or data.get("key_words")
-        or []
+def detect_skills(text: str) -> set:
+    found = set()
+    for skill, patterns in SKILL_PATTERNS.items():
+        for pattern in patterns:
+            if re.search(r"(?<!\w)(?:" + pattern + r")(?!\w)", text, re.I):
+                found.add(skill)
+                break
+    return found
+
+
+def highlight_terms(job_text: str, terms: list) -> str:
+    # One combined regex prevents nested/overlapping highlight tags.
+    unique_terms = sorted(
+        {term.strip() for term in terms if term and term.strip()},
+        key=len,
+        reverse=True,
     )
-    result = []
-    for item in keywords:
-        if isinstance(item, str):
-            value = item
-        elif isinstance(item, (list, tuple)) and item:
-            value = str(item[0])
-        else:
-            continue
-        value = value.strip().lower()
-        if value and value not in result:
-            result.append(value)
-    return result
+
+    safe_text = html.escape(job_text)
+
+    if unique_terms:
+        pattern = re.compile(
+            r"(?<!\w)(?:" + "|".join(re.escape(t) for t in unique_terms) + r")(?!\w)",
+            re.IGNORECASE,
+        )
+        safe_text = pattern.sub(
+            lambda match: (
+                '<span data-highlight="true">'
+                + match.group(0)
+                + "</span>"
+            ),
+            safe_text,
+        )
+
+    return "<p>" + safe_text.replace("\n", "<br/>") + "</p>"
 
 
 def build_response(file: UploadFile, jobs: List[Job]) -> ResumeProcessorResponse:
     resume_text = extract_resume_text(file)
-    parsed_resume = ParseResume(resume_text).get_JSON()
-    resume_keywords = get_keywords(parsed_resume)
+
+    # Reuse the existing project parsers.
+    ParseResume(resume_text).get_JSON()
+    resume_skills = detect_skills(resume_text)
 
     scores = []
     common_words = []
@@ -82,46 +136,44 @@ def build_response(file: UploadFile, jobs: List[Job]) -> ResumeProcessorResponse
         if not job_text:
             job_text = "No job description provided."
 
-        parsed_job = ParseJobDesc(job_text).get_JSON()
-        job_keywords = get_keywords(parsed_job)
+        ParseJobDesc(job_text).get_JSON()
 
-        score = calculate_tfidf_similarity(resume_text, job_text)
-        common_terms = get_common_terms(resume_text, job_text)
+        # Text similarity and technical-skill coverage.
+        tfidf_score = calculate_tfidf_similarity(resume_text, job_text)
+        job_skills = detect_skills(job_text)
+
+        if job_skills:
+            matched_skills = job_skills.intersection(resume_skills)
+            skill_coverage = len(matched_skills) / len(job_skills) * 100
+            final_score = (0.4 * tfidf_score) + (0.6 * skill_coverage)
+        else:
+            final_score = tfidf_score
 
         scores.append(VectorScore(
             jobId=job.id,
-            score=max(0, min(100, round(score))),
+            score=max(0, min(100, round(final_score))),
         ))
 
-        highlighted = html.escape(job_text)
-        for term in sorted(common_terms, key=len, reverse=True):
-            if term.strip():
-                highlighted = re.sub(
-                    re.escape(term),
-                    lambda m: '<span data-highlight="true">' + m.group(0) + '</span>',
-                    highlighted,
-                    flags=re.IGNORECASE,
-                )
-
+        # Highlight common words and recognized skills.
+        common_terms = get_common_terms(resume_text, job_text)
+        common_terms.extend(job_skills.intersection(resume_skills))
         common_words.append(CommonWord(
             jobId=job.id,
-            text="<p>" + highlighted.replace("\n", "<br/>") + "</p>",
+            text=highlight_terms(job_text, common_terms),
         ))
 
-        missing = [
-            word for word in job_keywords
-            if word not in resume_keywords and word not in common_terms
-        ]
+        # Only suggest recognized technical skills missing from the resume.
+        missing_skills = sorted(job_skills - resume_skills)
 
         changes = [
             Changes(
-                changeFrom=f"Not found: {word}",
+                changeFrom=f"Not detected: {skill}",
                 changeTo=(
-                    f"Include '{word}' in a relevant skills or experience "
-                    "section if it accurately reflects your experience."
+                    f"If you have hands-on experience with {skill}, "
+                    "consider adding it to a relevant skills or project section."
                 ),
             )
-            for word in missing[:6]
+            for skill in missing_skills[:8]
         ]
 
         suggestions.append(Suggestion(jobId=job.id, changes=changes))
